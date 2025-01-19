@@ -1,7 +1,6 @@
 import * as THREE from 'https://cdn.skypack.dev/three@0.132.2';
-import { PointerLockControls } from 'https://cdn.skypack.dev/three@0.132.2/examples/jsm/controls/PointerLockControls.js';
 
-let camera, scene, renderer, controls;
+let camera, scene, renderer;
 let planet;
 let velocity = new THREE.Vector3();
 let playerObject;
@@ -11,6 +10,8 @@ const MOVE_SPEED = 0.2;
 const PLANET_RADIUS = 100;
 let onGround = false;
 const keysPressed = {};
+let targetCameraRotation = new THREE.Quaternion();
+const CAMERA_FOLLOW_SPEED = 0.05;
 
 init();
 animate();
@@ -45,22 +46,10 @@ function init() {
   playerObject = new THREE.Object3D();
   playerObject.position.y = PLANET_RADIUS + 2;
   scene.add(playerObject);
-  playerObject.add(camera);
 
-  // Setup controls
-  controls = new PointerLockControls(camera, document.body);
-
-  controls.addEventListener('lock', () => {
-    document.body.classList.add('controls-locked');
-  });
-
-  controls.addEventListener('unlock', () => {
-    document.body.classList.remove('controls-locked');
-  });
-
-  document.addEventListener('click', function() {
-    controls.lock();
-  });
+  // Set up camera
+  camera.position.set(0, 10, 20);
+  camera.lookAt(playerObject.position);
 
   // Event listeners
   document.addEventListener('keydown', onKeyDown);
@@ -88,28 +77,28 @@ function updatePlayerPosition() {
   velocity.add(gravityDir.multiplyScalar(GRAVITY));
 
   // Handle movement
-  if (controls.isLocked) {
-    const moveDir = new THREE.Vector3();
-    
-    if (keysPressed['KeyW']) moveDir.z -= 1;
-    if (keysPressed['KeyS']) moveDir.z += 1;
-    if (keysPressed['KeyA']) moveDir.x -= 1;
-    if (keysPressed['KeyD']) moveDir.x += 1;
+  const moveDir = new THREE.Vector3();
+  
+  if (keysPressed['KeyW']) moveDir.z -= 1;
+  if (keysPressed['KeyS']) moveDir.z += 1;
+  if (keysPressed['KeyA']) moveDir.x -= 1;
+  if (keysPressed['KeyD']) moveDir.x += 1;
 
-    if (moveDir.length() > 0) {
-      moveDir.normalize();
-      moveDir.multiplyScalar(MOVE_SPEED);
-      
-      // Transform movement direction relative to camera rotation
-      moveDir.applyQuaternion(camera.quaternion);
-      
-      // Project movement onto planet surface
-      const up = playerObject.position.clone().normalize();
-      const right = new THREE.Vector3().crossVectors(moveDir, up).normalize();
-      moveDir.crossVectors(up, right);
-      
-      velocity.add(moveDir);
-    }
+  if (moveDir.length() > 0) {
+    moveDir.normalize();
+    moveDir.multiplyScalar(MOVE_SPEED);
+    
+    // Update camera target rotation based on movement direction
+    const up = playerObject.position.clone().normalize();
+    const right = new THREE.Vector3().crossVectors(moveDir, up).normalize();
+    const forward = new THREE.Vector3().crossVectors(up, right);
+    
+    const targetMatrix = new THREE.Matrix4().makeBasis(right, up, forward);
+    targetCameraRotation.setFromRotationMatrix(targetMatrix);
+    
+    // Project movement onto planet surface
+    moveDir.applyQuaternion(playerObject.quaternion);
+    velocity.add(moveDir);
   }
 
   // Apply jump
@@ -137,18 +126,29 @@ function updatePlayerPosition() {
 
   // Orient player to planet surface
   const up = playerObject.position.clone().normalize();
-  const forward = new THREE.Vector3(0, 0, -1);
-  forward.applyQuaternion(camera.quaternion);
-  const right = new THREE.Vector3().crossVectors(forward, up);
-  forward.crossVectors(up, right);
+  playerObject.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+}
+
+function updateCamera() {
+  // Calculate desired camera position
+  const offset = new THREE.Vector3(0, 10, 20);
+  offset.applyQuaternion(playerObject.quaternion);
+  const targetPosition = playerObject.position.clone().add(offset);
   
-  playerObject.quaternion.setFromRotationMatrix(
-    new THREE.Matrix4().makeBasis(right, up, forward)
-  );
+  // Smoothly interpolate camera position
+  camera.position.lerp(targetPosition, CAMERA_FOLLOW_SPEED);
+  
+  // Make camera look at player
+  camera.lookAt(playerObject.position);
+  
+  // Align camera with planet's up direction
+  const up = playerObject.position.clone().normalize();
+  camera.up.copy(up);
 }
 
 function animate() {
   requestAnimationFrame(animate);
   updatePlayerPosition();
+  updateCamera();
   renderer.render(scene, camera);
 }
