@@ -1,4 +1,5 @@
 import * as THREE from 'https://cdn.skypack.dev/three@0.132.2';
+import { SimplexNoise } from 'https://cdn.skypack.dev/three@0.132.2/examples/jsm/math/SimplexNoise.js';
 
 let camera, scene, renderer;
 let planet;
@@ -15,16 +16,74 @@ const CAMERA_FOLLOW_SPEED = 0.05;
 let targetPosition = null;
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
+let grassMesh;
+const GRASS_COUNT = 500000;
 
-init();
-animate();
+function createGrass() {
+  // Create a single grass blade geometry
+  const grassGeometry = new THREE.PlaneGeometry(2, 8);
+  grassGeometry.translate(0, 4, 0); // Move pivot to bottom
+
+  // Create grass material with alpha for better blending
+  const grassMaterial = new THREE.MeshStandardMaterial({
+    color: 0x3a9630,
+    side: THREE.DoubleSide,
+    alphaTest: 0.5,
+    transparent: true
+  });
+
+  // Create instanced mesh
+  const instancedGrass = new THREE.InstancedMesh(
+    grassGeometry,
+    grassMaterial,
+    GRASS_COUNT
+  );
+
+  const noise = new SimplexNoise();
+  const dummy = new THREE.Object3D();
+  const position = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  
+  // Position grass blades around the planet
+  for (let i = 0; i < GRASS_COUNT; i++) {
+    // Generate random position on sphere
+    const phi = Math.random() * Math.PI * 2;
+    const theta = Math.random() * Math.PI;
+    
+    position.setFromSphericalCoords(PLANET_RADIUS + 2, theta, phi);
+    normal.copy(position).normalize();
+    
+    // Add some noise to position
+    const noiseValue = noise.noise(position.x * 0.001, position.y * 0.001, position.z * 0.001);
+    position.add(normal.multiplyScalar(noiseValue * 2));
+    
+    // Orient grass blade to face outward from planet
+    dummy.position.copy(position);
+    dummy.lookAt(position.clone().multiplyScalar(2));
+    
+    // Random rotation around normal
+    dummy.rotateOnAxis(normal, Math.random() * Math.PI);
+    
+    // Random scale variations
+    const scale = 0.3 + Math.random() * 0.4;
+    dummy.scale.set(scale, scale + Math.random() * 0.2, scale);
+    
+    // Update instance matrix
+    dummy.updateMatrix();
+    instancedGrass.setMatrixAt(i, dummy.matrix);
+  }
+
+  instancedGrass.instanceMatrix.needsUpdate = true;
+  return instancedGrass;
+}
 
 function init() {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
   
-  renderer = new THREE.WebGLRenderer();
+  renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x87ceeb); // Sky blue background
   document.body.appendChild(renderer.domElement);
 
   // Add lights
@@ -37,13 +96,17 @@ function init() {
   // Create planet
   const planetGeometry = new THREE.SphereGeometry(PLANET_RADIUS, 128, 128);
   const planetMaterial = new THREE.MeshStandardMaterial({
-    color: 0x55aa55,
+    color: 0x2d5518,
     roughness: 0.8,
     metalness: 0.2,
     wireframe: false
   });
   planet = new THREE.Mesh(planetGeometry, planetMaterial);
   scene.add(planet);
+
+  // Add grass
+  grassMesh = createGrass();
+  scene.add(grassMesh);
 
   // Create player object
   playerObject = new THREE.Object3D();
@@ -158,3 +221,6 @@ function animate() {
   updateCamera();
   renderer.render(scene, camera);
 }
+
+init();
+animate();
