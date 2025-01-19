@@ -50,6 +50,14 @@ function init() {
   // Setup controls
   controls = new PointerLockControls(camera, document.body);
 
+  controls.addEventListener('lock', () => {
+    document.body.classList.add('controls-locked');
+  });
+
+  controls.addEventListener('unlock', () => {
+    document.body.classList.remove('controls-locked');
+  });
+
   document.addEventListener('click', function() {
     controls.lock();
   });
