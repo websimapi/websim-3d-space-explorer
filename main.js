@@ -1,5 +1,6 @@
 import * as THREE from 'https://cdn.skypack.dev/three@0.132.2';
 import { SimplexNoise } from 'https://cdn.skypack.dev/three@0.132.2/examples/jsm/math/SimplexNoise.js';
+import { MathUtils } from 'https://cdn.skypack.dev/three@0.132.2';
 
 let camera, scene, renderer;
 let planet;
@@ -24,20 +25,37 @@ const CAMERA_ROTATION_SPEED = Math.PI / 6; // Speed of camera rotation per click
 const MIN_ROTATION = -Math.PI; // Full rotation allowed in both directions
 const MAX_ROTATION = Math.PI;
 
+let windDirection = new THREE.Vector3(1, 0, 0);
+let windStrength = 0.2;
+let time = 0;
+const WIND_CHANGE_SPEED = 0.001;
+const GRASS_SWAY_SPEED = 2;
+const WIND_GUST_FREQUENCY = 0.1;
+
 function createGrass() {
   // Create a single grass blade geometry
-  const grassGeometry = new THREE.PlaneGeometry(2, 8);
-  grassGeometry.translate(0, 4, 0); // Move pivot to bottom
+  const grassGeometry = new THREE.PlaneGeometry(2, 8, 1, 4); // Added segments for bending
+  grassGeometry.translate(0, 4, 0);
 
-  // Create grass material with alpha for better blending
+  // Enhanced grass material with wind effect
   const grassMaterial = new THREE.MeshStandardMaterial({
     color: 0x3a9630,
     side: THREE.DoubleSide,
     alphaTest: 0.5,
-    transparent: true
+    transparent: true,
+    vertexColors: true
   });
 
-  // Create instanced mesh
+  // Add vertex colors for grass variation
+  const colors = new Float32Array(grassGeometry.attributes.position.count * 3);
+  for (let i = 0; i < grassGeometry.attributes.position.count; i++) {
+    const shade = 0.5 + Math.random() * 0.5;
+    colors[i * 3] = shade * 0.23;     // R
+    colors[i * 3 + 1] = shade * 0.59; // G
+    colors[i * 3 + 2] = shade * 0.19; // B
+  }
+  grassGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
   const instancedGrass = new THREE.InstancedMesh(
     grassGeometry,
     grassMaterial,
@@ -49,36 +67,50 @@ function createGrass() {
   const position = new THREE.Vector3();
   const normal = new THREE.Vector3();
   
-  // Position grass blades around the planet
+  // Store original positions and rotations for animation
+  const originalPositions = new Float32Array(GRASS_COUNT * 3);
+  const originalRotations = new Float32Array(GRASS_COUNT);
+  const heightVariations = new Float32Array(GRASS_COUNT);
+  
   for (let i = 0; i < GRASS_COUNT; i++) {
-    // Generate random position on sphere
     const phi = Math.random() * Math.PI * 2;
     const theta = Math.random() * Math.PI;
     
     position.setFromSphericalCoords(PLANET_RADIUS + 2, theta, phi);
     normal.copy(position).normalize();
     
-    // Add some noise to position
     const noiseValue = noise.noise(position.x * 0.001, position.y * 0.001, position.z * 0.001);
     position.add(normal.multiplyScalar(noiseValue * 2));
     
-    // Orient grass blade to face outward from planet
+    // Store original position
+    originalPositions[i * 3] = position.x;
+    originalPositions[i * 3 + 1] = position.y;
+    originalPositions[i * 3 + 2] = position.z;
+    
     dummy.position.copy(position);
     dummy.lookAt(position.clone().multiplyScalar(2));
     
-    // Random rotation around normal
-    dummy.rotateOnAxis(normal, Math.random() * Math.PI);
+    const rotation = Math.random() * Math.PI;
+    originalRotations[i] = rotation;
+    dummy.rotateOnAxis(normal, rotation);
     
-    // Random scale variations
     const scale = 0.3 + Math.random() * 0.4;
+    heightVariations[i] = scale;
     dummy.scale.set(scale, scale + Math.random() * 0.2, scale);
     
-    // Update instance matrix
     dummy.updateMatrix();
     instancedGrass.setMatrixAt(i, dummy.matrix);
   }
 
   instancedGrass.instanceMatrix.needsUpdate = true;
+  
+  // Add animation properties to the mesh
+  instancedGrass.userData = {
+    originalPositions,
+    originalRotations,
+    heightVariations
+  };
+  
   return instancedGrass;
 }
 
@@ -240,10 +272,71 @@ function updateCamera() {
   camera.up.copy(up);
 }
 
+function updateGrass() {
+  time += 0.016; // Approximate for 60fps
+  
+  // Update wind direction and strength
+  const windNoise = new SimplexNoise();
+  windDirection.x = Math.sin(time * WIND_CHANGE_SPEED);
+  windDirection.z = Math.cos(time * WIND_CHANGE_SPEED);
+  
+  // Add gusting effect
+  const gustStrength = Math.sin(time * WIND_GUST_FREQUENCY) * 0.5 + 0.5;
+  windStrength = 0.2 + gustStrength * 0.3;
+  
+  const dummy = new THREE.Object3D();
+  const position = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  
+  // Update each grass blade
+  for (let i = 0; i < GRASS_COUNT; i++) {
+    // Get original position
+    position.set(
+      grassMesh.userData.originalPositions[i * 3],
+      grassMesh.userData.originalPositions[i * 3 + 1],
+      grassMesh.userData.originalPositions[i * 3 + 2]
+    );
+    
+    normal.copy(position).normalize();
+    
+    // Calculate wind effect
+    const windEffect = windDirection.dot(normal) * windStrength;
+    const timeOffset = i * 0.0001;
+    const swayFactor = Math.sin(time * GRASS_SWAY_SPEED + timeOffset) * windEffect;
+    
+    // Apply wind displacement
+    const windVec = new THREE.Vector3()
+      .crossVectors(normal, windDirection)
+      .multiplyScalar(swayFactor);
+    position.add(windVec);
+    
+    dummy.position.copy(position);
+    dummy.lookAt(position.clone().add(normal));
+    
+    // Apply original rotation plus wind rotation
+    const windRotation = swayFactor * 0.5;
+    dummy.rotateOnAxis(normal, grassMesh.userData.originalRotations[i] + windRotation);
+    
+    // Apply scale with slight wind-based variation
+    const scale = grassMesh.userData.heightVariations[i];
+    dummy.scale.set(
+      scale,
+      scale + Math.abs(swayFactor) * 0.1,
+      scale
+    );
+    
+    dummy.updateMatrix();
+    grassMesh.setMatrixAt(i, dummy.matrix);
+  }
+  
+  grassMesh.instanceMatrix.needsUpdate = true;
+}
+
 function animate() {
   requestAnimationFrame(animate);
   updatePlayerPosition();
   updateCamera();
+  updateGrass();  
   renderer.render(scene, camera);
 }
 
