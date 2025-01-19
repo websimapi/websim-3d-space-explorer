@@ -6,19 +6,22 @@ let velocity = new THREE.Vector3();
 let playerObject;
 const GRAVITY = 0.02;
 const JUMP_FORCE = 0.5;
-const MOVE_SPEED = 0.2;
-const PLANET_RADIUS = 100;
+const MOVE_SPEED = 0.8;
+const PLANET_RADIUS = 1000; 
 let onGround = false;
 const keysPressed = {};
 let targetCameraRotation = new THREE.Quaternion();
 const CAMERA_FOLLOW_SPEED = 0.05;
+let targetPosition = null;
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
 
 init();
 animate();
 
 function init() {
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
   
   renderer = new THREE.WebGLRenderer();
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -32,7 +35,7 @@ function init() {
   scene.add(directionalLight);
 
   // Create planet
-  const planetGeometry = new THREE.SphereGeometry(PLANET_RADIUS, 64, 64);
+  const planetGeometry = new THREE.SphereGeometry(PLANET_RADIUS, 128, 128);
   const planetMaterial = new THREE.MeshStandardMaterial({
     color: 0x55aa55,
     roughness: 0.8,
@@ -44,25 +47,35 @@ function init() {
 
   // Create player object
   playerObject = new THREE.Object3D();
-  playerObject.position.y = PLANET_RADIUS + 2;
+  playerObject.position.y = PLANET_RADIUS + 5;
   scene.add(playerObject);
 
   // Set up camera
-  camera.position.set(0, 10, 20);
+  camera.position.set(0, PLANET_RADIUS + 30, 60);
   camera.lookAt(playerObject.position);
 
   // Event listeners
-  document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('keyup', onKeyUp);
+  window.addEventListener('click', onMouseClick, false);
   window.addEventListener('resize', onWindowResize, false);
+  document.addEventListener('keydown', event => {
+    if (event.code === 'Space' && onGround) {
+      const jumpDir = playerObject.position.clone().normalize();
+      velocity.add(jumpDir.multiplyScalar(JUMP_FORCE));
+      onGround = false;
+    }
+  });
 }
 
-function onKeyDown(event) {
-  keysPressed[event.code] = true;
-}
+function onMouseClick(event) {
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
-function onKeyUp(event) {
-  keysPressed[event.code] = false;
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObject(planet);
+
+  if (intersects.length > 0) {
+    targetPosition = intersects[0].point;
+  }
 }
 
 function onWindowResize() {
@@ -76,36 +89,29 @@ function updatePlayerPosition() {
   const gravityDir = playerObject.position.clone().normalize().negate();
   velocity.add(gravityDir.multiplyScalar(GRAVITY));
 
-  // Handle movement
-  const moveDir = new THREE.Vector3();
-  
-  if (keysPressed['KeyW']) moveDir.z -= 1;
-  if (keysPressed['KeyS']) moveDir.z += 1;
-  if (keysPressed['KeyA']) moveDir.x -= 1;
-  if (keysPressed['KeyD']) moveDir.x += 1;
-
-  if (moveDir.length() > 0) {
-    moveDir.normalize();
-    moveDir.multiplyScalar(MOVE_SPEED);
+  // Handle movement towards target position
+  if (targetPosition) {
+    const moveDir = new THREE.Vector3();
+    moveDir.subVectors(targetPosition, playerObject.position);
     
-    // Update camera target rotation based on movement direction
-    const up = playerObject.position.clone().normalize();
-    const right = new THREE.Vector3().crossVectors(moveDir, up).normalize();
-    const forward = new THREE.Vector3().crossVectors(up, right);
-    
-    const targetMatrix = new THREE.Matrix4().makeBasis(right, up, forward);
-    targetCameraRotation.setFromRotationMatrix(targetMatrix);
-    
-    // Project movement onto planet surface
-    moveDir.applyQuaternion(playerObject.quaternion);
-    velocity.add(moveDir);
-  }
-
-  // Apply jump
-  if (keysPressed['Space'] && onGround) {
-    const jumpDir = playerObject.position.clone().normalize();
-    velocity.add(jumpDir.multiplyScalar(JUMP_FORCE));
-    onGround = false;
+    if (moveDir.length() > 2) {
+      moveDir.normalize();
+      moveDir.multiplyScalar(MOVE_SPEED);
+      
+      // Update camera target rotation based on movement direction
+      const up = playerObject.position.clone().normalize();
+      const right = new THREE.Vector3().crossVectors(moveDir, up).normalize();
+      const forward = new THREE.Vector3().crossVectors(up, right);
+      
+      const targetMatrix = new THREE.Matrix4().makeBasis(right, up, forward);
+      targetCameraRotation.setFromRotationMatrix(targetMatrix);
+      
+      // Project movement onto planet surface
+      moveDir.applyQuaternion(playerObject.quaternion);
+      velocity.add(moveDir);
+    } else {
+      targetPosition = null;
+    }
   }
 
   // Update position
@@ -113,8 +119,8 @@ function updatePlayerPosition() {
 
   // Check ground collision
   const distanceToCenter = playerObject.position.length();
-  if (distanceToCenter < PLANET_RADIUS + 2) {
-    playerObject.position.normalize().multiplyScalar(PLANET_RADIUS + 2);
+  if (distanceToCenter < PLANET_RADIUS + 5) {
+    playerObject.position.normalize().multiplyScalar(PLANET_RADIUS + 5);
     velocity.set(0, 0, 0);
     onGround = true;
   }
@@ -131,7 +137,7 @@ function updatePlayerPosition() {
 
 function updateCamera() {
   // Calculate desired camera position
-  const offset = new THREE.Vector3(0, 10, 20);
+  const offset = new THREE.Vector3(0, 30, 60);
   offset.applyQuaternion(playerObject.quaternion);
   const targetPosition = playerObject.position.clone().add(offset);
   
