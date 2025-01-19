@@ -19,9 +19,10 @@ const mouse = new THREE.Vector2();
 let grassMesh;
 const GRASS_COUNT = 500000;
 
-let cameraRotationOffset = 0; // New variable for camera rotation
-const CAMERA_ROTATION_SPEED = 0.05; // Speed of camera rotation
-const CAMERA_ROTATION_MAX = Math.PI / 2; // Maximum rotation amount
+let cameraRotationOffset = 0; // Camera rotation around player
+const CAMERA_ROTATION_SPEED = Math.PI / 6; // Speed of camera rotation per click
+const MIN_ROTATION = -Math.PI; // Full rotation allowed in both directions
+const MAX_ROTATION = Math.PI;
 
 function createGrass() {
   // Create a single grass blade geometry
@@ -142,11 +143,11 @@ function onMouseClick(event) {
   const isLeftSide = event.clientX < (window.innerWidth / 2);
   
   if (isBottomThird) {
-    // Handle camera rotation for bottom clicks
+    // Handle camera rotation for bottom clicks, now without auto-centering
     if (isLeftSide) {
-      cameraRotationOffset = Math.min(cameraRotationOffset + CAMERA_ROTATION_SPEED, CAMERA_ROTATION_MAX);
+      cameraRotationOffset = Math.min(cameraRotationOffset + CAMERA_ROTATION_SPEED, MAX_ROTATION);
     } else {
-      cameraRotationOffset = Math.max(cameraRotationOffset - CAMERA_ROTATION_SPEED, -CAMERA_ROTATION_MAX);
+      cameraRotationOffset = Math.max(cameraRotationOffset - CAMERA_ROTATION_SPEED, MIN_ROTATION);
     }
     return; // Don't process movement for rotation clicks
   }
@@ -220,7 +221,7 @@ function updateCamera() {
   // Calculate desired camera position
   const baseOffset = new THREE.Vector3(0, 30, 60);
   
-  // Apply rotation offset
+  // Apply rotation offset (now persists without auto-centering)
   const rotatedOffset = baseOffset.clone();
   rotatedOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), cameraRotationOffset);
   
@@ -233,13 +234,6 @@ function updateCamera() {
   
   // Make camera look at player
   camera.lookAt(playerObject.position);
-  
-  // Slowly return rotation to center when not actively rotating
-  if (Math.abs(cameraRotationOffset) > 0.01) {
-    cameraRotationOffset *= 0.98; // Gradually reduce rotation
-  } else {
-    cameraRotationOffset = 0;
-  }
   
   // Align camera with planet's up direction
   const up = playerObject.position.clone().normalize();
