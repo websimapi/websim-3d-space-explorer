@@ -10,6 +10,7 @@ const JUMP_FORCE = 0.5;
 const MOVE_SPEED = 0.2;
 const PLANET_RADIUS = 100;
 let onGround = false;
+const keysPressed = {};
 
 init();
 animate();
@@ -58,8 +59,6 @@ function init() {
   document.addEventListener('keyup', onKeyUp);
   window.addEventListener('resize', onWindowResize, false);
 }
-
-const keysPressed = {};
 
 function onKeyDown(event) {
   keysPressed[event.code] = true;
